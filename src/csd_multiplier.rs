@@ -1187,4 +1187,94 @@ endmodule
         let r = generate_csd_multipliers(&coeffs, "test");
         assert_eq!(r, Err(CsdMultiplierError::LengthMismatch));
     }
+
+    // ---- C++ cross-CSE reference tests (test_csd_multiplier.cpp) ----
+
+    #[test]
+    fn test_multi_shared_pattern_cross_cse() {
+        // coeff1: "+0-00" nnz=2, coeff2: "0+0-0" nnz=2 - share "+0-" (nnz=2)
+        let coeffs = vec![
+            MultiplierSpec {
+                name: "c1".to_string(),
+                csd: "+0-00".to_string(),
+                input_width: 8,
+                max_power: 4,
+            },
+            MultiplierSpec {
+                name: "c2".to_string(),
+                csd: "0+0-0".to_string(),
+                input_width: 8,
+                max_power: 4,
+            },
+        ];
+        let v = generate_csd_multipliers(&coeffs, "csd_filter").unwrap();
+        assert!(v.contains("_cse_0"));
+        assert!(v.contains("Cross-CSE"));
+        assert!(v.contains("module csd_filter"));
+        assert!(v.contains("endmodule"));
+        assert!(v.contains("c1"));
+        assert!(v.contains("c2"));
+        assert!(v.contains("x_shift4"));
+    }
+
+    #[test]
+    fn test_multi_no_shared_pattern() {
+        // Both coefficients have only one non-zero digit - no pattern with nnz >= 2
+        let coeffs = vec![
+            MultiplierSpec {
+                name: "a".to_string(),
+                csd: "+0000".to_string(),
+                input_width: 8,
+                max_power: 4,
+            },
+            MultiplierSpec {
+                name: "b".to_string(),
+                csd: "0+000".to_string(),
+                input_width: 8,
+                max_power: 4,
+            },
+        ];
+        let v = generate_csd_multipliers(&coeffs, "csd_filter").unwrap();
+        assert!(!v.contains("_cse_0"));
+        assert!(v.contains("module csd_filter"));
+    }
+
+    #[test]
+    fn test_multi_custom_module_name() {
+        let coeffs = vec![MultiplierSpec {
+            name: "a".to_string(),
+            csd: "+0-00".to_string(),
+            input_width: 8,
+            max_power: 4,
+        }];
+        let v = generate_csd_multipliers(&coeffs, "my_mult").unwrap();
+        assert!(v.contains("module my_mult"));
+    }
+
+    #[test]
+    fn test_multi_single_coefficient() {
+        let coeffs = vec![MultiplierSpec {
+            name: "single".to_string(),
+            csd: "+0-".to_string(),
+            input_width: 8,
+            max_power: 2,
+        }];
+        let v = generate_csd_multipliers(&coeffs, "csd_filter").unwrap();
+        assert!(v.contains("module csd_filter"));
+        assert!(v.contains("x_shift2"));
+        assert!(v.contains("x_shift0"));
+        assert!(!v.contains("_cse_0"));
+    }
+
+    #[test]
+    fn test_multi_all_zero_coefficient() {
+        let coeffs = vec![MultiplierSpec {
+            name: "zero".to_string(),
+            csd: "00000".to_string(),
+            input_width: 8,
+            max_power: 4,
+        }];
+        let v = generate_csd_multipliers(&coeffs, "csd_filter").unwrap();
+        assert!(v.contains("zero = 0"));
+    }
 }

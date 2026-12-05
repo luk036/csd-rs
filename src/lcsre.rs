@@ -87,4 +87,32 @@ mod tests {
         let res = longest_repeated_substring(cstr);
         assert_eq!(res, "ab");
     }
+
+    #[test]
+    fn test_lcsre_matches_cpp_reference() {
+        // Cases taken verbatim from the C++ test suite (test_lcsre.cpp).
+        assert_eq!(longest_repeated_substring(""), "");
+        assert_eq!(longest_repeated_substring("a"), "");
+        assert_eq!(longest_repeated_substring("+"), "");
+        assert_eq!(longest_repeated_substring("aa"), "a");
+        assert_eq!(longest_repeated_substring("ab"), "");
+        assert_eq!(longest_repeated_substring("abc"), "");
+        assert_eq!(longest_repeated_substring("abab"), "ab");
+        assert_eq!(longest_repeated_substring("-0+0-0+0"), "-0+0");
+    }
+
+    #[test]
+    fn test_lcsre_stress_repeated_block() {
+        let input = "abcdefghij".repeat(99);
+        let result = longest_repeated_substring(&input);
+        // The longest non-overlapping repeat spans 49 full copies (490 chars).
+        assert_eq!(result.len(), 490);
+        assert!(result.chars().all(|c| "abcdefghij".contains(c)));
+    }
+
+    #[test]
+    fn test_lcsre_stress_uniform_string() {
+        let input = "a".repeat(1000);
+        assert_eq!(longest_repeated_substring(&input), "a".repeat(500));
+    }
 }

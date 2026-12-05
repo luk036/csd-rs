@@ -41,6 +41,45 @@ fn test_cli_help() {
 
 #[test]
 #[serial]
+fn test_cli_help_flag() {
+    for flag in ["-h", "--help"] {
+        let (stdout, _stderr, _exit_code) = run_csd_rs(&[flag]);
+        assert!(stdout.contains("Usage: csd-rs"));
+        assert!(stdout.contains("--to_csd"));
+    }
+}
+
+#[test]
+#[serial]
+fn test_cli_version_flag() {
+    for flag in ["-v", "--version"] {
+        let (stdout, stderr, _exit_code) = run_csd_rs(&[flag]);
+        assert!(stdout.contains("csd-rs, version"));
+        assert_eq!(stderr.trim(), "");
+    }
+}
+
+#[test]
+#[serial]
+fn test_cli_option_style_flags() {
+    let (stdout, stderr, _exit_code) = run_csd_rs(&["-c", "28.5", "-p", "2"]);
+    assert_eq!(stdout.trim(), "+00-00.+0");
+    assert_eq!(stderr.trim(), "");
+}
+
+#[test]
+#[serial]
+fn test_cli_option_style_multiple_outputs() {
+    let (stdout, stderr, _exit_code) = run_csd_rs(&[
+        "-c", "28.5", "-p", "2", "-f", "28.5", "-z", "4", "-d", "+00-00.+",
+    ]);
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines, vec!["+00-00.+0", "+00-00.+", "28.5"]);
+    assert_eq!(stderr.trim(), "");
+}
+
+#[test]
+#[serial]
 fn test_cli_to_csd_basic() {
     let (stdout, stderr, _exit_code) = run_csd_rs(&["to_csd", "28.5", "2"]);
     assert!(stdout.contains("+00-00"));

@@ -36,8 +36,9 @@ pub use crate::csd::{
     to_csd_i, to_csd_i128, to_csd_i64, to_csdnnz, to_csdnnz_i, to_csdnnz_i128, to_csdnnz_i64,
     to_csdnnz_safe, to_decimal, to_decimal_fractional, to_decimal_fractional_safe, to_decimal_i,
     to_decimal_i128, to_decimal_i128_result, to_decimal_i64, to_decimal_i64_result,
-    to_decimal_i_result, to_decimal_integral_safe, to_decimal_result, to_decimal_safe,
-    validate_csd_format, CsdBuilder, CsdError, CsdResult, RoundingStrategy,
+    to_decimal_i_result, to_decimal_integral, to_decimal_integral_safe, to_decimal_result,
+    to_decimal_safe, to_decimal_using_switch, validate_csd_format, CsdBuilder, CsdError, CsdResult,
+    RoundingStrategy, MAX_DECIMAL_PLACES, MIN_NONZERO_DIGITS,
 };
 
 #[cfg(feature = "multiplier")]
@@ -51,3 +52,6 @@ pub use crate::lcsre::longest_repeated_substring;
 
 #[cfg(feature = "std")]
 pub mod logging;
+
+#[cfg(feature = "std")]
+pub use crate::logging::log_message;

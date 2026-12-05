@@ -128,6 +128,27 @@ pub fn is_logger_initialized() -> bool {
     log::max_level() != LevelFilter::Off
 }
 
+/// Log a message to the configured logger.
+///
+/// Rust counterpart of the C++ `csd::log_with_spdlog`: writes `message` at
+/// info level through the [`log`] facade. A logger must be initialized first
+/// (for example with [`init_logger`] or [`try_init_logger`]), otherwise the
+/// message is discarded.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// use csd::logging::{init_logger, log_message};
+///
+/// init_logger();
+/// log_message("CSD conversion finished");
+/// ```
+#[cfg(feature = "std")]
+#[inline]
+pub fn log_message(message: &str) {
+    log::info!("Csd message: {}", message);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,5 +169,11 @@ mod tests {
     fn test_is_logger_initialized() {
         // Just verify the function can be called
         let _ = is_logger_initialized();
+    }
+
+    #[test]
+    fn test_log_message() {
+        let _ = try_init_logger();
+        log_message("test message");
     }
 }

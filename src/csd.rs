@@ -6,6 +6,16 @@
 use std::cell::RefCell;
 use std::fmt;
 
+/// Maximum number of decimal places supported by CSD conversion.
+///
+/// Rust counterpart of the C++ `csd::MAX_DECIMAL_PLACES`.
+pub const MAX_DECIMAL_PLACES: i32 = 20;
+
+/// Minimum value for the non-zero digit count in the `*_csdnnz*` functions.
+///
+/// Rust counterpart of the C++ `csd::MIN_NONZERO_DIGITS`.
+pub const MIN_NONZERO_DIGITS: u32 = 1;
+
 thread_local! {
     static STRING_BUFFER: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
@@ -175,6 +185,26 @@ impl fmt::Display for CsdError {
 }
 
 impl std::error::Error for CsdError {}
+
+impl CsdError {
+    /// Construct an [`CsdError::InvalidFormat`] error.
+    ///
+    /// Rust counterpart of the C++ `csd::invalid_csd_format` exception
+    /// constructor.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use csd::CsdError;
+    ///
+    /// let err = CsdError::invalid_csd_format("bad input");
+    /// assert_eq!(err, CsdError::InvalidFormat("bad input".to_string()));
+    /// ```
+    #[must_use]
+    pub fn invalid_csd_format(message: impl Into<String>) -> Self {
+        CsdError::InvalidFormat(message.into())
+    }
+}
 
 /// Result type alias for CSD operations
 pub type CsdResult<T> = Result<T, CsdError>;
@@ -490,6 +520,7 @@ macro_rules! impl_to_decimal_i {
         #[doc = concat!("Convert a CSD string to a `", stringify!($ty), "` integer.
 
 Similar to `to_decimal_i` but returns a `", stringify!($ty), "` value.
+Only the integral part is processed; any fractional part after `'.'` is ignored.
 Panics if the CSD string contains invalid characters.
 
 # Panics
@@ -502,6 +533,7 @@ Panics if the CSD string contains invalid characters.
 use csd::", stringify!($fn_name), ";
 
 assert_eq!(", stringify!($fn_name), "(\"+00-00\"), 28);
+assert_eq!(", stringify!($fn_name), "(\"+00-00.+0\"), 28);
 assert_eq!(", stringify!($fn_name), "(\"0\"), 0);
 ```")]
         #[must_use]
@@ -515,7 +547,8 @@ assert_eq!(", stringify!($fn_name), "(\"0\"), 0);
                     b'0' => result <<= 1,
                     b'+' => result = (result << 1) + 1,
                     b'-' => result = (result << 1) - 1,
-                    _ => panic!("Work with 0, +, and - only"),
+                    b'.' => break,
+                    _ => panic!("Work with 0, +, -, and . only"),
                 }
                 i += 1;
             }
@@ -546,6 +579,9 @@ assert!(", stringify!($fn_name), "(\"+00X-00\").is_err());
         pub fn $fn_name(csd: &str) -> CsdResult<$ty> {
             let bytes = csd.as_bytes();
             for &c in bytes {
+                if c == b'.' {
+                    break;
+                }
                 if !matches!(c, b'+' | b'-' | b'0') {
                     return Err(CsdError::InvalidCharacter(c as char, 0));
                 }
@@ -654,6 +690,7 @@ pub fn to_decimal_i_safe(csd: &str) -> CsdResult<i32> {
             b'0' => result << 1,
             b'+' => (result << 1) + 1,
             b'-' => (result << 1) - 1,
+            b'.' => break,
             _ => return Err(CsdError::InvalidCharacter(c as char, i)),
         };
 
@@ -720,6 +757,51 @@ impl_to_decimal_i!(to_decimal_i, i32);
 impl_to_decimal_i!(to_decimal_i64, i64);
 
 impl_to_decimal_i!(to_decimal_i128, i128);
+
+/// Convert the integral part of a CSD string to decimal (panicking version).
+///
+/// $$ \text{int} = \sum_{i=0}^{n-1} d_i \cdot 2^{n-1-i} \quad \text{for integral digits} $$
+///
+/// Processes only the integral part (before the decimal point) and stops at
+/// `'.'` or the end of the string. This is the Rust counterpart of the C++
+/// `csd::to_decimal_integral`, which advances a character pointer past the
+/// integral part; here the stopping position is returned explicitly.
+///
+/// # Returns
+///
+/// A tuple of `(value, position)` where:
+/// - `value` is the converted integral value
+/// - `position` is the index just past the `'.'`, or `0` if no `'.'` was found
+///
+/// # Panics
+///
+/// Panics if the string contains a character other than `'0'`, `'+'`, `'-'`,
+/// or `'.'`.
+///
+/// # Examples
+///
+/// ```
+/// use csd::csd::to_decimal_integral;
+///
+/// assert_eq!(to_decimal_integral("+00-00"), (28, 0));
+/// assert_eq!(to_decimal_integral("+00-00.+"), (28, 7));
+/// ```
+#[must_use]
+pub fn to_decimal_integral(csd: &str) -> (i32, usize) {
+    let mut decimal_value: i32 = 0;
+
+    for (pos, &digit) in csd.as_bytes().iter().enumerate() {
+        match digit {
+            b'0' => decimal_value = decimal_value.wrapping_mul(2),
+            b'+' => decimal_value = decimal_value.wrapping_mul(2).wrapping_add(1),
+            b'-' => decimal_value = decimal_value.wrapping_mul(2).wrapping_sub(1),
+            b'.' => return (decimal_value, pos + 1),
+            _ => panic!("Work with 0, +, -, and . only"),
+        }
+    }
+
+    (decimal_value, 0)
+}
 
 /// Convert the integral part of a CSD string to decimal (with error handling).
 ///
@@ -901,7 +983,15 @@ pub fn to_decimal_fractional_safe(csd: &str) -> CsdResult<f64> {
 #[must_use]
 #[inline]
 pub fn to_decimal(csd: &str) -> f64 {
-    to_decimal_safe(csd).unwrap()
+    // Parse like the C++ reference: the integral part is read up to '.', and
+    // the rest is treated as fractional digits. Unlike `to_decimal_safe`, this
+    // does not enforce the no-consecutive-non-zero CSD constraint.
+    let (integral, loc) = to_decimal_integral(csd);
+    if loc == 0 {
+        f64::from(integral)
+    } else {
+        f64::from(integral) + to_decimal_fractional(&csd[loc..])
+    }
 }
 
 /// Convert a CSD string to decimal (with error handling).
@@ -936,6 +1026,68 @@ pub fn to_decimal_safe(csd: &str) -> CsdResult<f64> {
 
     let fractional = to_decimal_fractional_safe(&csd[loc..])?;
     Ok(f64::from(integral) + fractional)
+}
+
+/// Convert a CSD string to a decimal using a switch-based parser.
+///
+/// $$ v = \sum_{i} s_i 2^i, \quad s_i \in \{-1, 0, 1\} $$
+///
+/// This is the Rust counterpart of the C++ `csd::to_decimal_using_switch`.
+/// It parses the integral part in a single pass, then adds the fractional
+/// contributions with a decreasing scale of $2^{-1}, 2^{-2}, \ldots$
+///
+/// # Panics
+///
+/// Panics if the integral part contains a character other than `'0'`, `'+'`,
+/// `'-'`, or `'.'`, or if the fractional part contains anything other than
+/// `'0'`, `'+'`, or `'-'`.
+///
+/// # Examples
+///
+/// ```
+/// use csd::csd::to_decimal_using_switch;
+///
+/// assert_eq!(to_decimal_using_switch("+00-00.+"), 28.5);
+/// assert_eq!(to_decimal_using_switch("0.-"), -0.5);
+/// assert_eq!(to_decimal_using_switch("0"), 0.0);
+/// ```
+#[must_use]
+pub fn to_decimal_using_switch(csd: &str) -> f64 {
+    let bytes = csd.as_bytes();
+
+    // Handle the integral part using integer arithmetic.
+    let mut integral: i32 = 0;
+    let mut i = 0;
+    while i < bytes.len() && bytes[i] != b'.' {
+        integral = match bytes[i] {
+            b'0' => integral.wrapping_mul(2),
+            b'+' => integral.wrapping_mul(2).wrapping_add(1),
+            b'-' => integral.wrapping_mul(2).wrapping_sub(1),
+            _ => panic!("Work with 0, +, -, and . only"),
+        };
+        i += 1;
+    }
+
+    if i == bytes.len() {
+        return f64::from(integral);
+    }
+
+    // Handle the fractional part.
+    let mut decimal_value = f64::from(integral);
+    let mut scale = 0.5;
+    i += 1;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'0' => {}
+            b'+' => decimal_value += scale,
+            b'-' => decimal_value -= scale,
+            _ => panic!("Fractional part work with 0, +, and - only"),
+        }
+        scale /= 2.0;
+        i += 1;
+    }
+
+    decimal_value
 }
 
 /// Convert the CSD (Canonical Signed Digit) to a decimal with Result type
@@ -1062,19 +1214,19 @@ pub fn to_csdnnz(decimal_value: f64, nnz: u32) -> String {
         p2n /= 2.0;
         rem -= 1;
         let det = 1.5 * decimal_value;
-        if nnz > 0 && det > p2n {
+        if det > p2n {
             csd.push('+');
             decimal_value -= p2n;
-            nnz -= 1;
-        } else if nnz > 0 && det < -p2n {
+            nnz = nnz.wrapping_sub(1);
+        } else if det < -p2n {
             csd.push('-');
             decimal_value += p2n;
-            nnz -= 1;
+            nnz = nnz.wrapping_sub(1);
         } else {
             csd.push('0');
         }
-        if nnz == 0 && rem < 0 {
-            break;
+        if nnz == 0 {
+            decimal_value = 0.0;
         }
     }
 
@@ -1178,26 +1330,22 @@ Limits the number of non-zero digits in the output to at most `nnz`.")]
             let mut nnz = nnz;
 
             while p2n > 1 {
-                p2n >>= 1;
-                let p2n_half = p2n;
+                let p2n_half = p2n >> 1;
                 let det = 3 * decimal_value;
                 if det > p2n {
                     csd.push('+');
                     decimal_value -= p2n_half;
-                    nnz -= 1;
+                    nnz = nnz.wrapping_sub(1);
                 } else if det < -p2n {
                     csd.push('-');
                     decimal_value += p2n_half;
-                    nnz -= 1;
+                    nnz = nnz.wrapping_sub(1);
                 } else {
                     csd.push('0');
                 }
+                p2n = p2n_half;
                 if nnz == 0 {
-                    while p2n > 1 {
-                        csd.push('0');
-                        p2n >>= 1;
-                    }
-                    break;
+                    decimal_value = 0;
                 }
             }
 
@@ -1222,6 +1370,46 @@ mod tests {
         assert_eq!(to_csd(0.0, 2), "0.00".to_string());
         assert_eq!(to_csd(0.0, 0), "0.".to_string());
         assert_eq!(to_csd(2.5, 4), "+0.+000".to_string());
+    }
+
+    #[test]
+    fn test_to_csd_matches_cpp_reference() {
+        // Cases taken verbatim from the C++ test suite (test_csd.cpp).
+        assert_eq!(to_csd(28.5, 0), "+00-00.");
+        assert_eq!(to_csd(-28.5, 2), "-00+00.-0");
+
+        assert_eq!(to_csd_i(28), "+00-00");
+        assert_eq!(to_csd_i(-1), "-");
+        assert_eq!(to_csd_i(-5), "-0-");
+        assert_eq!(to_csd_i(-28), "-00+00");
+        assert_eq!(to_csd_i(-158), "-0-000+0");
+
+        assert_eq!(to_csdnnz(28.5, 4), "+00-00.+");
+        assert_eq!(to_csdnnz(28.5, 2), "+00-00");
+        assert_eq!(to_csdnnz(28.5, 1), "+00000");
+
+        assert_eq!(to_csdnnz_i(28, 4), "+00-00");
+        assert_eq!(to_csdnnz_i(28, 2), "+00-00");
+        assert_eq!(to_csdnnz_i(28, 1), "+00000");
+        assert_eq!(to_csdnnz_i(158, 2), "+0+00000");
+        assert_eq!(to_csdnnz_i(-28, 4), "-00+00");
+        assert_eq!(to_csdnnz_i(-28, 1), "-00000");
+        assert_eq!(to_csdnnz_i(-158, 2), "-0-00000");
+
+        assert_eq!(to_decimal("+"), 1.0);
+        assert_eq!(to_decimal("-"), -1.0);
+        assert_eq!(to_decimal("-00+00"), -28.0);
+        assert_eq!(to_decimal("-0-"), -5.0);
+        assert_eq!(to_decimal("+0.-"), 1.5);
+    }
+
+    #[test]
+    fn test_to_decimal_accepts_noncanonical_digits() {
+        // C++ `to_decimal` parses any run of '+', '-', '0' without enforcing
+        // the no-consecutive-non-zero CSD rule.
+        assert_eq!(to_decimal("+0-+00"), 28.0);
+        assert_eq!(to_decimal(""), 0.0);
+        assert_eq!(to_decimal("-0.0"), -2.0);
     }
 
     #[test]
@@ -1269,9 +1457,16 @@ mod tests {
     }
 
     #[test]
+    fn test_to_decimal_i_ignores_fractional_part() {
+        assert_eq!(to_decimal_i("+00-00.00+"), 28);
+        assert_eq!(to_decimal_i64("+00-00.00+"), 28);
+        assert_eq!(to_decimal_i128("+00-00.00+"), 28);
+    }
+
+    #[test]
     #[should_panic]
     fn test_to_decimal_i_invalid() {
-        let _res = to_decimal_i("+00-00.00+");
+        let _res = to_decimal_i("+00X-00");
     }
 
     #[test]
@@ -1580,6 +1775,12 @@ mod tests {
     }
 
     #[test]
+    fn test_csd_error_invalid_csd_format() {
+        let err = CsdError::invalid_csd_format("bad input");
+        assert_eq!(err, CsdError::InvalidFormat("bad input".to_string()));
+    }
+
+    #[test]
     fn test_csd_error_display_invalid_format() {
         let err = CsdError::InvalidFormat("Multiple decimal points".to_string());
         assert_eq!(
@@ -1686,6 +1887,95 @@ mod tests {
         assert!(!validate_csd_format("+0X-0"));
         assert!(!validate_csd_format("*"));
         assert!(!validate_csd_format(" "));
+    }
+
+    #[test]
+    fn test_to_decimal_integral() {
+        assert_eq!(to_decimal_integral("+00-00"), (28, 0));
+        assert_eq!(to_decimal_integral("+00-00.+"), (28, 7));
+        assert_eq!(to_decimal_integral("0.-"), (0, 2));
+        assert_eq!(to_decimal_integral(""), (0, 0));
+        assert_eq!(to_decimal_integral("-0-"), (-5, 0));
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_to_decimal_integral_invalid_char() {
+        let _ = to_decimal_integral("+00X-00");
+    }
+
+    #[test]
+    fn test_to_decimal_using_switch() {
+        assert_eq!(to_decimal_using_switch("+00-00.+"), 28.5);
+        assert_eq!(to_decimal_using_switch("0.-"), -0.5);
+        assert_eq!(to_decimal_using_switch("0"), 0.0);
+        assert_eq!(to_decimal_using_switch("0.0"), 0.0);
+        assert_eq!(to_decimal_using_switch("0.+"), 0.5);
+        assert_eq!(to_decimal_using_switch("+"), 1.0);
+        assert_eq!(to_decimal_using_switch("-"), -1.0);
+        assert_eq!(to_decimal_using_switch("-00+00"), -28.0);
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_to_decimal_using_switch_invalid_integral() {
+        let _ = to_decimal_using_switch("+00XX-00.+");
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_to_decimal_using_switch_invalid_fractional() {
+        let _ = to_decimal_using_switch("+00-00.+XXX");
+    }
+
+    #[test]
+    fn test_max_decimal_places_and_min_nonzero_digits() {
+        assert_eq!(MAX_DECIMAL_PLACES, 20);
+        assert_eq!(MIN_NONZERO_DIGITS, 1);
+    }
+
+    #[test]
+    fn test_stress_large_numbers_roundtrip() {
+        // Mirror of the C++ stress test: large magnitudes survive round-trip.
+        for &value in &[123_456_789.123_456_79, -987_654_321.987_654_3] {
+            let csd = to_csd(value, 10);
+            let recovered = to_decimal(&csd);
+            assert!(
+                (recovered - value).abs() <= value.abs() * 1e-6,
+                "{value} round-tripped to {recovered} via {csd}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_stress_near_zero_values() {
+        // Mirror of the C++ stress test: values far below the last place
+        // still convert without panicking and stay close to zero.
+        for &value in &[0.000_000_000_123_45_f64, -0.000_000_000_987_65] {
+            let csd = to_csd(value, MAX_DECIMAL_PLACES);
+            let recovered = to_decimal(&csd);
+            assert!((recovered - value).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn test_to_csdnnz_i_is_canonical_without_limit() {
+        for n in -1000..=1000 {
+            let csd = to_csdnnz_i(n, u32::MAX);
+            assert!(validate_csd_format(&csd), "{n} produced invalid CSD {csd}");
+            assert_eq!(to_decimal_i(&csd), n);
+        }
+    }
+
+    #[test]
+    fn test_to_csdnnz_i_limits_nonzero_digits() {
+        for n in -1000..=1000 {
+            for nnz in 1..=4u32 {
+                let csd = to_csdnnz_i(n, nnz);
+                let count = count_non_zero_digits(&csd);
+                assert!(count <= nnz as usize, "{n}/{nnz} produced {csd}");
+            }
+        }
     }
 
     #[test]
