@@ -22,6 +22,10 @@ src/
 ├── csd_multiplier.rs   # Optional multiplier (feature-gated)
 ├── lcsre.rs            # Optional LCSRE (feature-gated)
 └── logging.rs          # Optional logging (feature-gated)
+examples/
+├── common/mod.rs       # Shared Verilog/simulation helpers
+├── temperature_c_to_f.rs
+└── gaussian_blur_csd.rs
 ```
 
 ---

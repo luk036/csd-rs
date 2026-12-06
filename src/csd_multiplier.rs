@@ -21,7 +21,7 @@
 //! creates a shared common sub-expression (CSE) wire, reducing total hardware across the filter.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::fmt::Write;
+use std::fmt::{self, Write};
 
 use crate::lcsre::longest_repeated_substring;
 
@@ -37,6 +37,22 @@ pub enum CsdMultiplierError {
     /// All coefficients must share the same input_width and max_power
     WidthMismatch,
 }
+
+impl fmt::Display for CsdMultiplierError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let message = match self {
+            CsdMultiplierError::InvalidCharacter => "CSD string can only contain '+', '-', or '0'",
+            CsdMultiplierError::LengthMismatch => "CSD length doesn't match max_power+1",
+            CsdMultiplierError::EmptyCoefficients => "At least one coefficient is required",
+            CsdMultiplierError::WidthMismatch => {
+                "All coefficients must share the same input_width and max_power"
+            }
+        };
+        f.write_str(message)
+    }
+}
+
+impl std::error::Error for CsdMultiplierError {}
 
 /// A CSD-based constant multiplier that generates Verilog code
 ///
@@ -88,7 +104,27 @@ enum TermOp {
 ///
 /// Single source of truth for CSD format validation: every character must be
 /// `'+'`, `'-'`, or `'0'`, and the string length must equal `max_power + 1`.
-fn validate_csd(csd: &str, max_power: usize) -> Result<(), CsdMultiplierError> {
+///
+/// This is the Rust counterpart of the public C++ `csd::validate_csd` and the
+/// public Python `csd_multiplier.validate_csd`.
+///
+/// # Errors
+///
+/// Returns [`CsdMultiplierError::InvalidCharacter`] if the string contains a
+/// character other than `'+'`, `'-'`, or `'0'`, and
+/// [`CsdMultiplierError::LengthMismatch`] if its length is not
+/// `max_power + 1`.
+///
+/// # Examples
+///
+/// ```
+/// use csd::csd_multiplier::{validate_csd, CsdMultiplierError};
+///
+/// assert!(validate_csd("+0-", 2).is_ok());
+/// assert_eq!(validate_csd("+0-", 3), Err(CsdMultiplierError::LengthMismatch));
+/// assert_eq!(validate_csd("1+0", 2), Err(CsdMultiplierError::InvalidCharacter));
+/// ```
+pub fn validate_csd(csd: &str, max_power: usize) -> Result<(), CsdMultiplierError> {
     if !csd
         .as_bytes()
         .iter()
@@ -866,6 +902,42 @@ pub fn generate_csd_multipliers(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ---- Public validator tests ----
+
+    #[test]
+    fn test_validate_csd_accepts_valid_strings() {
+        assert!(validate_csd("+0-", 2).is_ok());
+        assert!(validate_csd("0", 0).is_ok());
+    }
+
+    #[test]
+    fn test_validate_csd_rejects_length_mismatch() {
+        assert_eq!(
+            validate_csd("+0-", 3),
+            Err(CsdMultiplierError::LengthMismatch)
+        );
+    }
+
+    #[test]
+    fn test_validate_csd_rejects_invalid_chars() {
+        assert_eq!(
+            validate_csd("1+0", 2),
+            Err(CsdMultiplierError::InvalidCharacter)
+        );
+    }
+
+    #[test]
+    fn test_error_display() {
+        assert_eq!(
+            CsdMultiplierError::InvalidCharacter.to_string(),
+            "CSD string can only contain '+', '-', or '0'"
+        );
+        assert_eq!(
+            CsdMultiplierError::EmptyCoefficients.to_string(),
+            "At least one coefficient is required"
+        );
+    }
 
     // ---- Existing struct-based tests ----
 

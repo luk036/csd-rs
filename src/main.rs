@@ -35,9 +35,9 @@ pub fn handle_to_csdnnz(args: &[String]) -> CliResult {
         .parse()
         .map_err(|e| format!("Error parsing value: {}", e))?;
     let nnz: u32 = if args.len() > 3 {
-        args[3].parse().unwrap_or(3)
+        args[3].parse().unwrap_or(4)
     } else {
-        3
+        4
     };
     Ok(to_csdnnz(value, nnz))
 }
@@ -52,7 +52,7 @@ pub fn handle_to_decimal(args: &[String]) -> CliResult {
 
 /// Usage/help text for the CLI.
 fn help_text() -> String {
-    "Usage: csd-rs <command> [args]\n       csd-rs [options]\n\nCommands:\n  to_csd <value> [places]    - Convert decimal to CSD\n  to_csdnnz <value> [nnz]    - Convert decimal to CSD with limited non-zeros\n  to_decimal <csd_string>    - Convert CSD to decimal\n\nOptions:\n  -c, --to_csd <value>       - Convert decimal to CSD\n  -f, --to_csdnnz <value>    - Convert decimal to CSD with limited non-zeros\n  -d, --to_decimal <csd>     - Convert CSD to decimal\n  -p, --place <n>            - Number of decimal places (default: 4)\n  -z, --nnz <n>              - Maximum number of non-zero digits (default: 3)\n  -h, --help                 - Show this help\n  -v, --version              - Print the current version number\n\nExamples:\n  csd-rs to_csd 28.5 2\n  csd-rs -c 28.5 -p 2\n  csd-rs -f 28.5 -z 4\n  csd-rs -d '+00-00.+'"
+    "Usage: csd-rs <command> [args]\n       csd-rs [options]\n\nCommands:\n  to_csd <value> [places]    - Convert decimal to CSD\n  to_csdnnz <value> [nnz]    - Convert decimal to CSD with limited non-zeros\n  to_decimal <csd_string>    - Convert CSD to decimal\n\nOptions:\n  -c, --to_csd <value>       - Convert decimal to CSD\n  -f, --to_csdnnz <value>    - Convert decimal to CSD with limited non-zeros\n  -d, --to_decimal <csd>     - Convert CSD to decimal\n  -p, --place <n>            - Number of decimal places (default: 4)\n  -z, --nnz <n>              - Maximum number of non-zero digits (default: 4)\n  -h, --help                 - Show this help\n  -v, --version              - Print the current version number\n\nExamples:\n  csd-rs to_csd 28.5 2\n  csd-rs -c 28.5 -p 2\n  csd-rs -f 28.5 -z 4\n  csd-rs -d '+00-00.+'"
         .to_string()
 }
 
@@ -86,7 +86,7 @@ fn flag_value<'a>(
 /// in the order `to_csd`, `to_csdnnz`, `to_decimal`.
 pub fn handle_flags(args: &[String]) -> CliResult {
     let mut places: i32 = 4;
-    let mut nnz: u32 = 3;
+    let mut nnz: u32 = 4;
     let mut to_csd_value: Option<f64> = None;
     let mut to_csdnnz_value: Option<f64> = None;
     let mut decimal_value: Option<String> = None;
@@ -277,7 +277,8 @@ mod tests {
         ];
         let result = handle_to_csdnnz(&args);
         assert!(result.is_ok());
-        assert!(result.unwrap().contains("+00-00"));
+        // Python/C++ CLI default nnz is 4.
+        assert_eq!(result.unwrap(), "+00-00.+");
     }
 
     #[test]

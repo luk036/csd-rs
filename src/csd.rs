@@ -1090,6 +1090,57 @@ pub fn to_decimal_using_switch(csd: &str) -> f64 {
     decimal_value
 }
 
+/// Convert a CSD string to a decimal using `pow()`.
+///
+/// $$ v = \frac{1}{2^{f}}\sum_{i} s_i 2^{i}, \quad s_i \in \{-1, 0, 1\} $$
+///
+/// Rust counterpart of the C++ `csd::to_decimal_using_pow` and the Python
+/// `to_decimal_using_pow`. This is the reference implementation kept for
+/// comparison with the shift-based [`to_decimal`]: it parses the digits the
+/// same way, but scales the fractional part with a single `pow` call instead
+/// of repeated halving.
+///
+/// # Panics
+///
+/// Panics if the string contains a character other than `'0'`, `'+'`, `'-'`,
+/// or `'.'`.
+///
+/// # Examples
+///
+/// ```
+/// use csd::csd::to_decimal_using_pow;
+///
+/// assert_eq!(to_decimal_using_pow("+00-00.+"), 28.5);
+/// assert_eq!(to_decimal_using_pow("0.-"), -0.5);
+/// assert_eq!(to_decimal_using_pow("0"), 0.0);
+/// assert_eq!(to_decimal_using_pow("0.0"), 0.0);
+/// assert_eq!(to_decimal_using_pow("0.+"), 0.5);
+/// ```
+#[must_use]
+pub fn to_decimal_using_pow(csd: &str) -> f64 {
+    let bytes = csd.as_bytes();
+    let mut decimal_value = 0.0;
+    let mut location = 0usize; // Tracks the position after the decimal point
+
+    for (pos, &digit) in bytes.iter().enumerate() {
+        match digit {
+            b'0' => decimal_value *= 2.0, // Shift left (multiply by 2)
+            b'+' => decimal_value = decimal_value * 2.0 + 1.0, // Shift left and add 1
+            b'-' => decimal_value = decimal_value * 2.0 - 1.0, // Shift left and subtract 1
+            b'.' => location = pos + 1,   // Mark decimal point position
+            _ => panic!("Work with 0, +, -, and . only"),
+        }
+    }
+
+    if location != 0 {
+        // Adjust for the fractional part by dividing by the appropriate
+        // power of 2
+        decimal_value /= 2.0_f64.powf((bytes.len() - location) as f64);
+    }
+
+    decimal_value
+}
+
 /// Convert the CSD (Canonical Signed Digit) to a decimal with Result type
 ///
 /// Similar to `to_decimal` but returns a `Result` type for better error handling.
@@ -1422,6 +1473,45 @@ mod tests {
     #[should_panic]
     fn test_to_decimal_invalid2() {
         let _res = to_decimal("+00-00.0XXX0+");
+    }
+
+    #[test]
+    fn test_to_decimal_using_pow() {
+        assert_eq!(to_decimal_using_pow("+00-00.+"), 28.5);
+        assert_eq!(to_decimal_using_pow("0.-"), -0.5);
+        assert_eq!(to_decimal_using_pow("0"), 0.0);
+        assert_eq!(to_decimal_using_pow("0.0"), 0.0);
+        assert_eq!(to_decimal_using_pow("0.+"), 0.5);
+        assert_eq!(to_decimal_using_pow("+"), 1.0);
+        assert_eq!(to_decimal_using_pow("-"), -1.0);
+    }
+
+    #[test]
+    fn test_to_decimal_using_pow_matches_to_decimal() {
+        for csd in [
+            "+00-00.+",
+            "-00+00.-0",
+            "0.-",
+            "0.0",
+            "-0.0",
+            "+0.-",
+            "+0+00000",
+            "-0-000+0",
+        ] {
+            assert_eq!(to_decimal_using_pow(csd), to_decimal(csd));
+        }
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_to_decimal_using_pow_invalid_integral() {
+        let _res = to_decimal_using_pow("+00-00.+X00+");
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_to_decimal_using_pow_invalid_fractional() {
+        let _res = to_decimal_using_pow("+00XXX-00.+00+");
     }
 
     #[test]

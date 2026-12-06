@@ -37,14 +37,14 @@ pub use crate::csd::{
     to_csdnnz_safe, to_decimal, to_decimal_fractional, to_decimal_fractional_safe, to_decimal_i,
     to_decimal_i128, to_decimal_i128_result, to_decimal_i64, to_decimal_i64_result,
     to_decimal_i_result, to_decimal_integral, to_decimal_integral_safe, to_decimal_result,
-    to_decimal_safe, to_decimal_using_switch, validate_csd_format, CsdBuilder, CsdError, CsdResult,
-    RoundingStrategy, MAX_DECIMAL_PLACES, MIN_NONZERO_DIGITS,
+    to_decimal_safe, to_decimal_using_pow, to_decimal_using_switch, validate_csd_format,
+    CsdBuilder, CsdError, CsdResult, RoundingStrategy, MAX_DECIMAL_PLACES, MIN_NONZERO_DIGITS,
 };
 
 #[cfg(feature = "multiplier")]
 pub use crate::csd_multiplier::{
-    generate_csd_multiplier, generate_csd_multipliers, CsdMultiplier, CsdMultiplierError,
-    MultiplierSpec,
+    generate_csd_multiplier, generate_csd_multipliers, validate_csd, CsdMultiplier,
+    CsdMultiplierError, MultiplierSpec,
 };
 
 #[cfg(feature = "lcsre")]
